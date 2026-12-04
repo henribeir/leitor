@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leitor de Cartão-Resposta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ferramenta de trabalho, direta, pra professor com uma pilha de cartões
+   IDEA: a própria folha de cartão-resposta passando por uma leitora óptica
+   PICTURE: a foto do cartão com as bolhas lidas marcadas por cima; ao lado, a grade A–E e a lista da turma
+   COLOUR/TYPE: papel claro, grafite, azul da caneta do aluno como destaque; Archivo
+   LAYOUT: foto grande à esquerda, conferência e alunos à direita; no celular empilha foto → respostas → alunos */
+:root{color-scheme:light dark;--bg:light-dark(#f5f4f0,#121317);--card:light-dark(#fff,#1b1d22);--ink:light-dark(#1a1c21,#ecebe6);--mute:light-dark(#5e616a,#a4a7ae);--line:light-dark(#dfdbd2,#30333a);--pen:light-dark(#3b2fb8,#9b93ff);--pent:light-dark(#e9e7fb,#25224a);--red:light-dark(#b8362a,#ff7466);--tint:light-dark(#fbe5e0,#3b201d);--ok:light-dark(#17724a,#5fd39a);--okt:light-dark(#dff3e8,#16352a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;line-height:1.05;text-wrap:balance}h2{font-size:20px}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,36px) max(4vw,14px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between;padding-bottom:0}
+.top h1{font-size:clamp(28px,4vw,42px);font-weight:800}
+.top p{margin:6px 0 0;color:var(--mute);max-width:64ch}
+.steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0;font-size:14px}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:5px 12px}
+.steps b{color:var(--pen)}
+</style>
+<header class="wrap top">
+  <div><h1>Leitor de cartão-resposta</h1>
+  <p>Tire a foto do cartão: as bolhas pintadas são lidas sozinhas. Toque no nome do aluno e o formulário <em>[1ª SÉRIE] Avaliação diagnóstica de saída – Matemática</em> abre já marcado. Lá, é só tocar em Enviar.</p></div>
+  <ol class="steps"><li><b>1</b> foto</li><li><b>2</b> conferir</li><li><b>3</b> tocar no aluno</li><li><b>4</b> Enviar</li></ol>
+</header>
+
+<style>
+.main{display:grid;gap:18px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stage{position:relative;min-height:340px;display:grid;place-items:center;border-radius:10px;background:light-dark(#eeece6,#16171b);overflow:hidden}
+.stage canvas{display:block}
+.stage:has(canvas:not([hidden])){min-height:0}
+.drop{display:grid;gap:12px;justify-items:center;text-align:center;padding:28px;color:var(--mute);cursor:pointer}
+.drop svg{width:min(300px,70vw);height:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-decoration:none;font-weight:600}
+.btn.pri{background:var(--pen);border-color:var(--pen);color:#fff}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.status{font-size:15px;margin:10px 0 0;font-weight:600}
+.status.bad{color:var(--red)}.status.good{color:var(--ok)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<main class="wrap main">
+<section class="card">
+  <div class="stage" id="stage">
+    <label class="drop" id="drop" for="foto">
+      <svg viewBox="0 0 300 150" aria-hidden="true"><rect x="6" y="6" width="288" height="138" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="2"/><g id="bub"></g></svg>
+      <span class="btn pri">Tirar foto do cartão</span>
+      <span style="font-size:14px">As 30 questões precisam aparecer inteiras. Pode ser um pouco torto, com sombra — ele se vira.</span>
+    </label>
+    <canvas id="cv" hidden></canvas>
+    <input type="file" id="foto" accept="image/*">
+  </div>
+  <p class="status" id="status" aria-live="polite"></p>
+  <div class="bar">
+    <label class="btn pri" for="foto">Nova foto</label>
+    <button class="btn" id="girar">Girar 90°</button>
+  </div>
+</section>
+
+<style>
+.sum{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.pill{font-size:14px;border-radius:99px;padding:4px 10px;background:var(--okt);color:var(--ok);font-weight:600;white-space:nowrap}
+.pill.w{background:var(--tint);color:var(--red)}.pill.n{background:var(--bg);color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(15,auto);grid-auto-flow:column;gap:2px 16px}
+@media(max-width:420px){.grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-flow:row}}
+.row{display:grid;grid-template-columns:2.2em repeat(5,minmax(0,1fr));gap:4px;align-items:center;padding:2px 4px;border-radius:8px}
+.row b{text-align:right;font-size:14px;color:var(--mute);padding-right:4px}
+.row.warn{background:var(--tint)}.row.warn b{color:var(--red)}
+.row button{height:32px;border-radius:99px;border:1.5px solid var(--line);background:transparent;cursor:pointer;font-size:14px;font-weight:600;padding:0}
+.row button.on{background:var(--pen);border-color:var(--pen);color:#fff}
+.msg{font-size:14px;margin:10px 0 0;color:var(--red)}.msg.okm{color:var(--ok)}
+</style>
+<div style="display:grid;gap:18px">
+<section class="card" aria-label="Conferência">
+  <div class="sum"><h2>Respostas lidas</h2><span id="sum" class="pill n">sem foto</span></div>
+  <div class="grid" id="grid"></div>
+  <p class="msg" id="msg"></p>
+</section>
+
+<style>
+.alist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:420px;overflow-y:auto}
+.alist a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:52px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;text-decoration:none;color:inherit}
+.alist a:hover{border-color:var(--pen);background:var(--pent)}
+.alist a small{color:var(--mute);font-size:13px}
+.alist a i{font-style:normal;font-size:13px;color:var(--ok);font-weight:600;grid-row:span 2;white-space:nowrap}
+.alist a.sent{opacity:.6}
+.off .alist a,.off #go{pointer-events:none;opacity:.45}
+.manual{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;margin-top:10px}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+input[type=text],input[type=email],input[type=search],select,textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px}
+textarea{min-height:140px;font-size:15px}
+</style>
+<section class="card off" id="quem">
+  <div class="sum"><h2>De quem é este cartão?</h2><span id="cont" class="pill n"></span></div>
+  <div id="comLista">
+    <input type="search" id="busca" placeholder="Digite parte do nome ou matrícula" autocomplete="off" aria-label="Buscar aluno">
+    <ul class="alist" id="alist"></ul>
+  </div>
+  <div id="semLista">
+    <p class="msg" style="color:var(--mute);margin-top:0">Cole a lista da turma (nome e matrícula) em <b>Configuração</b> e aqui vira uma lista: é só tocar no aluno. Enquanto isso, preencha à mão:</p>
+    <div class="manual"><label class="f">Nome do estudante<input type="text" id="nome" autocomplete="off"></label><label class="f">Matrícula (SIAEP)<input type="text" id="mat" inputmode="numeric" autocomplete="off"></label></div>
+    <div class="bar"><a class="btn pri" id="go" target="_blank" rel="noopener" style="width:100%">Abrir formulário já marcado</a></div>
+  </div>
+</section>
+</div>
+</main>
+
+<style>
+.cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+details>summary{cursor:pointer;font-weight:800;font-size:20px;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:44px}
+details>summary::-webkit-details-marker{display:none}
+details>summary::after{content:"+";font-size:26px;color:var(--pen)}details[open]>summary::after{content:"–"}
+.wide{grid-column:1/-1}
+.prev{font-size:14px;color:var(--mute);margin:4px 0 0}
+.hist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.hist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;border-top:1px solid var(--line);padding-top:6px}
+.hist code{font-size:12px;overflow-wrap:anywhere;color:var(--mute)}
+.hist time{white-space:nowrap;color:var(--mute)}
+</style>
+<section class="wrap" style="display:grid;gap:18px;padding-top:0">
+<details class="card" id="cfgBox">
+  <summary>Configuração</summary>
+  <div class="cfg">
+    <label class="f">E-mail (campo E-mail do formulário)<input type="email" id="email" placeholder="seu@email.com"></label>
+    <label class="f">Centro Educa Mais<select id="escola"></select></label>
+    <label class="f">Turno<select id="turno"><option>INTEGRAL</option><option>PARCIAL (MATUTINO)</option><option>PARCIAL (VESPERTINO)</option></select></label>
+    <label class="f">Turma (quando a lista não diz)<select id="turma"></select></label>
+    <label class="f">Questões por coluna no cartão<input type="text" id="layout" inputmode="numeric" placeholder="8,8,8,6"></label>
+    <label class="f">Sensibilidade da leitura: <span id="sensV"></span><input type="range" id="sens" min="4" max="30" step="1"></label>
+    <label class="f wide">Lista da turma — um aluno por linha, com nome e matrícula. Aceita "Nome; Matrícula; Turma", colunas copiadas de planilha ou o texto copiado do SIAEP.
+      <textarea id="lista" placeholder="ANA BEATRIZ SOUSA; 123456789; 101&#10;BRUNO LIMA COSTA	987654321	101&#10;3 CARLA MENDES OLIVEIRA 555666777"></textarea>
+      <span class="prev" id="prev"></span></label>
+  </div>
+</details>
+<div class="card">
+  <div class="sum"><h2>Enviados</h2><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="csv">Copiar como planilha</button><button class="btn" id="zerar">Zerar lista de enviados</button></span></div>
+  <ul class="hist" id="hist"></ul>
+</div>
+</section>
+
+<script>
+/* detecção automática do cartão-resposta: devolve as 5 bolhas de cada questão */
+function detectSheet(gray,W,H,layout){
+  const N=W*H,ii=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){let row=0;const o=(y+1)*(W+1),p=y*(W+1);for(let x=0;x<W;x++){row+=gray[y*W+x];ii[o+x+1]=ii[p+x+1]+row}}
+  const R=Math.max(8,Math.round(Math.max(W,H)/40)),bin=new Uint8Array(N);
+  for(let y=0;y<H;y++){const y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);for(let x=0;x<W;x++){const x0=Math.max(0,x-R),x1=Math.min(W,x+R+1);
+    const m=(ii[y1*(W+1)+x1]-ii[y0*(W+1)+x1]-ii[y1*(W+1)+x0]+ii[y0*(W+1)+x0])/((x1-x0)*(y1-y0));
+    if(gray[y*W+x]<m-Math.max(14,m*.1))bin[y*W+x]=1}}
+  const minS=Math.max(10,Math.max(W,H)/160),maxS=Math.max(W,H)/12,st=new Int32Array(N),comps=[];
+  for(let i=0;i<N;i++){if(bin[i]!==1)continue;let sp=0;st[sp++]=i;bin[i]=2;let x0=W,x1=0,y0=H,y1=0,a=0;
+    while(sp){const p=st[--sp],x=p%W,y=(p-x)/W;a++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;const q=yy*W+xx;if(bin[q]===1){bin[q]=2;st[sp++]=q}}}}
+    const w=x1-x0+1,h=y1-y0+1;if(w>=minS&&h>=minS&&w<=maxS&&h<=maxS&&w/h>.72&&w/h<1.4)comps.push({x:(x0+x1)/2,y:(y0+y1)/2,d:(w+h)/2,r:-1,l:-1,ld:1e9})}
+  comps.sort((a,b)=>a.x-b.x);
+  comps.forEach((a,i)=>{let best=-1,bx=1e9;for(let j=i+1;j<comps.length;j++){const b=comps[j],dx=b.x-a.x;if(dx>2*Math.max(a.d,b.d))break;
+      const dm=(a.d+b.d)/2;if(b.d/a.d>1.4||a.d/b.d>1.4||dx<.9*dm||dx>1.9*dm||Math.abs(b.y-a.y)>.3*dx)continue;if(dx<bx){bx=dx;best=j}}
+    if(best>=0&&bx<comps[best].ld){const b=comps[best];if(b.l>=0)comps[b.l].r=-1;b.l=i;b.ld=bx;a.r=best}});
+  let chains=[];comps.forEach((a,i)=>{if(a.l>=0||a.r<0)return;const c=[a];let k=a.r;while(k>=0){c.push(comps[k]);k=comps[k].r}
+    if(c.length!==5)return;const steps=c.slice(1).map((b,j)=>Math.hypot(b.x-c[j].x,b.y-c[j].y)),ms=steps.slice().sort((p,q)=>p-q)[2];
+    if(steps.every(s=>s>.75*ms&&s<1.33*ms))chains.push({b:c.map(o=>[o.x,o.y]),d:c.reduce((s,o)=>s+o.d,0)/5,p:ms})});
+  const med=a=>{const s=a.slice().sort((p,q)=>p-q);return s.length?s[Math.floor(s.length/2)]:0};
+  const dM=med(chains.map(c=>c.d));chains=chains.filter(c=>c.d>.72*dM&&c.d<1.4*dM);
+  const total=layout.reduce((s,v)=>s+v,0),out={qs:Array(total).fill(null),d:dM,found:chains.length,cols:0,ok:false};
+  if(chains.length<4)return out;
+  const P=med(chains.map(c=>c.p));let ux=0,uy=0;chains.forEach(c=>{const dx=c.b[4][0]-c.b[0][0],dy=c.b[4][1]-c.b[0][1],l=Math.hypot(dx,dy);ux+=dx/l;uy+=dy/l});
+  const ul=Math.hypot(ux,uy);ux/=ul;uy/=ul;
+  chains.forEach(c=>{const cx=c.b.reduce((s,p)=>s+p[0],0)/5,cy=c.b.reduce((s,p)=>s+p[1],0)/5;c.t=ux*cx+uy*cy;c.s=-uy*cx+ux*cy});
+  chains.sort((a,b)=>a.t-b.t);const cols=[[chains[0]]];for(let i=1;i<chains.length;i++){if(chains[i].t-chains[i-1].t>2*P)cols.push([]);cols[cols.length-1].push(chains[i])}
+  out.cols=cols.length;if(cols.length!==layout.length)return out;
+  cols.forEach(c=>c.sort((a,b)=>a.s-b.s));
+  const gaps=[];cols.forEach(c=>{for(let i=1;i<c.length;i++)gaps.push(c[i].s-c[i-1].s)});
+  const g0=Math.min(...gaps.filter(g=>g>.8*P).concat([1e9]));const SP=gaps.length?med(gaps.filter(g=>g<1.5*g0)):1.15*P;
+  cols.forEach(c=>{let k=0;c[0].k=0;for(let i=1;i<c.length;i++){k+=Math.max(1,Math.round((c[i].s-c[i-1].s)/SP));c[i].k=k}});
+  const full=cols.map((c,i)=>i).filter(i=>cols[i][cols[i].length-1].k===layout[i]-1);
+  const ref=full.length?full:[0];const tm=ref.map(i=>cols[i][0].t),sm=ref.map(i=>cols[i][0].s);
+  let a1=0,b1=sm.reduce((s,v)=>s+v,0)/sm.length;if(ref.length>1){const mt=tm.reduce((s,v)=>s+v,0)/tm.length;let nu=0,de=0;tm.forEach((t,i)=>{nu+=(t-mt)*(sm[i]-b1);de+=(t-mt)**2});a1=de?nu/de:0;b1-=a1*mt}
+  cols.forEach((c,i)=>{if(full.includes(i))return;const span=c[c.length-1].k,pred=a1*c[0].t+b1;let best=0,be=1e9;
+    for(let k0=0;k0<=layout[i]-1-span;k0++){const e=Math.abs(c[0].s-(pred+k0*SP));if(e<be){be=e;best=k0}}c.forEach(x=>x.k+=best)});
+  let start=0;const vstep=[];
+  cols.forEach((c,ci)=>{const fits=[];for(let o=0;o<5;o++){const pts=c.map(x=>[x.k,x.b[o]]);fits.push(fit(pts))}
+    c.forEach(x=>{if(x.k<layout[ci])out.qs[start+x.k]={row:x.b,found:true}});
+    for(let k=0;k<layout[ci];k++)if(!out.qs[start+k]&&fits[0])out.qs[start+k]={row:fits.map(f=>[f.ax+f.bx*k,f.ay+f.by*k]),found:false};
+    start+=layout[ci]});
+  out.ok=out.qs.every(Boolean);return out;
+  function fit(pts){if(!pts.length)return null;if(pts.length===1){const[k,[x,y]]=pts[0];return{ax:x+uy*SP*k,bx:-uy*SP,ay:y-ux*SP*k,by:ux*SP}}
+    const n=pts.length,mk=pts.reduce((s,p)=>s+p[0],0)/n,mx=pts.reduce((s,p)=>s+p[1][0],0)/n,my=pts.reduce((s,p)=>s+p[1][1],0)/n;let de=0,nx=0,ny=0;
+    pts.forEach(([k,[x,y]])=>{de+=(k-mk)**2;nx+=(k-mk)*(x-mx);ny+=(k-mk)*(y-my)});const bx=nx/de,by=ny/de;return{ax:mx-bx*mk,bx,ay:my-by*mk,by}}
+}
+
+{
+const ESCOLAS=["CENTRO EDUCA MAIS ALFREDO RODRIGUES LIMA", "CENTRO EDUCA MAIS ALMIRANTE TAMANDARE", "CENTRO EDUCA MAIS ALUISIO AZEVEDO", "CENTRO EDUCA MAIS AMARAL RAPOSO", "CENTRO EDUCA MAIS AMERICA DO NORTE", "CENTRO EDUCA MAIS ANA ISABEL TAVARES", "CENTRO EDUCA MAIS ANALIZ BACELAR SILVA", "CENTRO EDUCA MAIS ANICETO CANTANHEDE", "CENTRO EDUCA MAIS ANICETO MARIANO COSTA", "CENTRO EDUCA MAIS ANNA BERNARDES", "CENTRO EDUCA MAIS ANTENOR BOGÉA", "CENTRO EDUCA MAIS ANTÔNIO CORREIA", "CENTRO EDUCA MAIS ANTONIO REINALDO PORTO", "CENTRO EDUCA MAIS APARICIO BANDEIRA", "CENTRO EDUCA MAIS ARLINDO FERREIRA DE LUCENA", "CENTRO EDUCA MAIS AYRTON SENNA", "CENTRO EDUCA MAIS BANDEIRA TRIBUZZI", "CENTRO EDUCA MAIS BARREIRINHAS", "CENTRO EDUCA MAIS BEM ONY GOMES", "CENTRO EDUCA MAIS BENEDITA JORGE", "CENTRO EDUCA MAIS BENEDITO LEITE", "CENTRO EDUCA MAIS CAMINHO DO FUTURO", "CENTRO EDUCA MAIS CANDIDO MENDES", "CENTRO EDUCA MAIS CARLOS MAGNO DUQUE BACELAR", "CENTRO EDUCA MAIS CARLOS MELO", "CENTRO EDUCA MAIS CIDADE DE ARARI", "CENTRO EDUCA MAIS CIDADE DE SAO JOSE DE RIBAMAR", "CENTRO EDUCA MAIS CIDADE OPERARIA II", "CENTRO EDUCA MAIS CLODOMIR MILET", "CENTRO EDUCA MAIS COELHO NETO", "CENTRO EDUCA MAIS CONEGO JESUS DE MOURA SOARES", "CENTRO EDUCA MAIS CONEGO NESTOR CUNHA", "CENTRO EDUCA MAIS CRISTÓVÃO COLOMBO", "CENTRO EDUCA MAIS CRUZEIRO DO SUL", "CENTRO EDUCA MAIS DAYSE GALVAO DE SOUSA", "CENTRO EDUCA MAIS DEBORA CORREIA LIMA", "CENTRO EDUCA MAIS DEPUTADO JOSE RIBAMAR ELOUF", "CENTRO EDUCA MAIS DEPUTADO LUIZ ROCHA", "CENTRO EDUCA MAIS DEPUTADO REMY SOARES", "CENTRO EDUCA MAIS DESEMBARGADOR EMESIO ARAUJO", "CENTRO EDUCA MAIS DESEMBARGADOR EMESIO DARIO DE ARAUJO", "CENTRO EDUCA MAIS DJALMA CRUZ", "CENTRO EDUCA MAIS DOM FRANCISCO", "CENTRO EDUCA MAIS DOM MARCELINO DE MILAO", "CENTRO EDUCA MAIS DOM PEDRO II", "CENTRO EDUCA MAIS DOM UNGARELLI", "CENTRO EDUCA MAIS DOMINGOS VIEIRA FILHO", "CENTRO EDUCA MAIS DORILENE SILVA CASTRO", "CENTRO EDUCA MAIS DR DEUSDETH CORTEZ VIEIRA DA SILVA", "CENTRO EDUCA MAIS DR GENESIO REGO", "CENTRO EDUCA MAIS DR JOSE JOAQUIM MARQUES", "CENTRO EDUCA MAIS DR LUIZ SERGIO CABRAL BARRETO", "CENTRO EDUCA MAIS DR RAIMUNDO MAGNO ALVES DA SILVA", "CENTRO EDUCA MAIS DRA AGOSTINHA MELO CORREIA LIMA", "CENTRO EDUCA MAIS ENGENHEIRO ROBERTO CUNHA", "CENTRO EDUCA MAIS EPITACIO PESSOA", "CENTRO EDUCA MAIS ESTADO DE SAO PAULO", "CENTRO EDUCA MAIS ESTADO DO ACRE", "CENTRO EDUCA MAIS ESTADO DO AMAZONAS", "CENTRO EDUCA MAIS ESTADO DO CEARA (BACABAL)", "CENTRO EDUCA MAIS ESTADO DO CEARA (SAO LUIS)", "CENTRO EDUCA MAIS ESTADO DO MARANHAO", "CENTRO EDUCA MAIS ESTEFANIA ROSA DA SILVA", "CENTRO EDUCA MAIS FRANCISCO DAS CHAGAS VASCONCELOS", "CENTRO EDUCA MAIS FREI JOÃO RODRIGUES MOREIRA", "CENTRO EDUCA MAIS GENERAL ARTUR CARVALHO", "CENTRO EDUCA MAIS HERMANO JOSE LEOPOLDINO FILHO", "CENTRO EDUCA MAIS INACIO ROCHA", "CENTRO EDUCA MAIS ISAAC MARTINS", "CENTRO EDUCA MAIS JACIRA DE OLIVEIRA E SILVA", "CENTRO EDUCA MAIS JANSEN VELOSO", "CENTRO EDUCA MAIS JOAO BATISTA DE CARVALHO", "CENTRO EDUCA MAIS JOAO FRANCISCO LISBOA", "CENTRO EDUCA MAIS JOAO PAULO II", "CENTRO EDUCA MAIS JOAQUIM GOMES", "CENTRO EDUCA MAIS JOHN KENNEDY", "CENTRO EDUCA MAIS JOSE FURTADO BEZERRA", "CENTRO EDUCA MAIS JOSE MARIANO MUNIZ", "CENTRO EDUCA MAIS JOSE MOTA AMARAL", "CENTRO EDUCA MAIS JOSUE MONTELLO", "CENTRO EDUCA MAIS JOVIANA SILVA FARIAS", "CENTRO EDUCA MAIS JULIO DE MESQUITA FILHO", "CENTRO EDUCA MAIS KIOLA COSTA", "CENTRO EDUCA MAIS LEDA TAJRA", "CENTRO EDUCA MAIS LUÍS CHEIVAN", "CENTRO EDUCA MAIS LUIS VIANA", "CENTRO EDUCA MAIS MAJOR ERICO GOMES BRAGA", "CENTRO EDUCA MAIS MARCELINO MACHADO", "CENTRO EDUCA MAIS MARIA DE JESUS GOMES PADILHA", "CENTRO EDUCA MAIS MARIA DO SOCORRO COELHO CABRAL", "CENTRO EDUCA MAIS MARIA IRACEMA ALVES DE SOUSA", "CENTRO EDUCA MAIS MARIA JOSE ARAGAO", "CENTRO EDUCA MAIS MARIA JOSE MACEDO COSTA", "CENTRO EDUCA MAIS MARIA LUIZA NOVAES VIANA", "CENTRO EDUCA MAIS MAURA JORGE DE MELO", "CENTRO EDUCA MAIS MENINO JESUS DE PRAGA", "CENTRO EDUCA MAIS MONSENHOR LUIS ALVES MADUREIRA", "CENTRO EDUCA MAIS MOURAO RANGEL", "CENTRO EDUCA MAIS NASCIMENTO DE MORAES", "CENTRO EDUCA MAIS NEWTON SERRA", "CENTRO EDUCA MAIS NEY BRAGA", "CENTRO EDUCA MAIS OLINDINA DA COSTA NUNES FREIRE", "CENTRO EDUCA MAIS PADRE CHAGAS", "CENTRO EDUCA MAIS PADRE DELFINO", "CENTRO EDUCA MAIS PADRE FABIO BERTAGNOLLI", "CENTRO EDUCA MAIS PADRE JOSE BRAULIO SOUSA AYRES", "CENTRO EDUCA MAIS PAULO FREIRE", "CENTRO EDUCA MAIS PAULO VI", "CENTRO EDUCA MAIS PIRAPEMAS", "CENTRO EDUCA MAIS PIRES COLLINS", "CENTRO EDUCA MAIS POETA ANTONIO JOSE", "CENTRO EDUCA MAIS PROFESSOR AQUILES BATISTA VIEIRA", "CENTRO EDUCA MAIS PROFESSOR DIMAS SIMAS LIMA", "CENTRO EDUCA MAIS PROFESSOR EDSON PEREIRA DA SILVA", "CENTRO EDUCA MAIS PROFESSOR FRANCISCO DE ASSIS AMORIM DE ARAUJO", "CENTRO EDUCA MAIS PROFESSOR FRANCISCO NALDO PÓVOAS", "CENTRO EDUCA MAIS PROFESSOR IGNACIO RANGEL", "CENTRO EDUCA MAIS PROFESSOR JOAO CARDOSO CAMPOS", "CENTRO EDUCA MAIS PROFESSOR JOÃO PEREIRA MARTINS NETO", "CENTRO EDUCA MAIS PROFESSOR JOSE FRANCA DE SOUSA", "CENTRO EDUCA MAIS PROFESSOR JOSE RIBAMAR SANTOS SILVA", "CENTRO EDUCA MAIS PROFESSOR LUIS VIANA", "CENTRO EDUCA MAIS PROFESSOR LUIZ ALVES FERREIRA", "CENTRO EDUCA MAIS PROFESSOR RIBAMAR TORRES", "CENTRO EDUCA MAIS PROFESSORA CONCEICAO BRENHA RAPOSO", "CENTRO EDUCA MAIS PROFESSORA ISABEL CASTRO VIANA", "CENTRO EDUCA MAIS PROFESSORA JOANA BATISTA DIAS", "CENTRO EDUCA MAIS PROFESSORA MARGARIDA PIRES LEAL", "CENTRO EDUCA MAIS PROFESSORA MARIA CASIMIRO SOARES", "CENTRO EDUCA MAIS PROFESSORA MARIA DO SOCORRO ALMEIDA", "CENTRO EDUCA MAIS PROFESSORA MARIA PINHEIRO DE SOUSA", "CENTRO EDUCA MAIS PROFESSORA MARIA PINHO", "CENTRO EDUCA MAIS PROFESSORA ZULEICA SANTOS", "CENTRO EDUCA MAIS QUILOMBOLA ANAJATUBENSE", "CENTRO EDUCA MAIS QUILOMBOLA PROFESSOR NEWTON NEVES", "CENTRO EDUCA MAIS QUINCIO PINTO MUNIZ", "CENTRO EDUCA MAIS RAIMUNDO ARAUJO", "CENTRO EDUCA MAIS RAIMUNDO MARCELINO CAMPELLO", "CENTRO EDUCA MAIS RAIMUNDO PINHEIRO PIRES", "CENTRO EDUCA MAIS RENÉ BAYMA", "CENTRO EDUCA MAIS RIBEIRO DO AMARAL", "CENTRO EDUCA MAIS RIO AMAZONAS", "CENTRO EDUCA MAIS ROBERTO SARNEY", "CENTRO EDUCA MAIS ROBSON PARENTES NOLETO SILVA", "CENTRO EDUCA MAIS ROSALINO DE LIMA MARTINS", "CENTRO EDUCA MAIS SALUSTIANO TRINDADE", "CENTRO EDUCA MAIS SANTOS DUMONT", "CENTRO EDUCA MAIS SAO JOSE", "CENTRO EDUCA MAIS SAO JOSE DE RIBAMAR", "CENTRO EDUCA MAIS TANCREDO DE ALMEIDA NEVES", "CENTRO EDUCA MAIS TANCREDO DE ALMEIDA NEVES (ITAPECURU)", "CENTRO EDUCA MAIS TERESA LEITE MIRANDA", "CENTRO EDUCA MAIS TRAVASSOS FURTADO", "CENTRO EDUCA MAIS VALNICE BERTOLDO LIMA CORDEIRO", "CENTRO EDUCA MAIS VEREADORA NEIDE COSTA", "CENTRO EDUCA MAIS VERIANO MORAES", "CENTRO EDUCA MAIS VICENTE GARRETO DE VASCONCELOS", "CENTRO EDUCA MAIS VIRIATO CORREA", "CENTRO EDUCA MAIS VITORINO FREIRE", "CENTRO EDUCA MAIS Y BACANGA"];
+const BASE='https://docs.google.com/forms/d/e/1FAIpQLScZ8C9OzYyxJKiQvz3UlFghE8SlArDaO07MlPT_4Q8657H9RA/viewform';
+const F={email:'emailAddress',escola:'entry.475709747',nome:'entry.101092749',mat:'entry.203418907',turno:'entry.1849664443',turma:'entry.1385172679'};
+const QID=[279516770,173889327,578614291,1016416040,512588288,2007776682,450005735,855164350,969559587,129201176,866567451,2047657515,848433858,513254827,559603738,551855166,1309029278,1307737925,441706035,1109881386,299327873,1695141922,1752134396,2004900084,1595252353,104606813,255675564,1927421430,1523895629,395602815];
+const L='ABCDE',$=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('lcr2_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('lcr2_'+k,JSON.stringify(v))}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+let cfg=Object.assign({email:'',escola:'CENTRO EDUCA MAIS DOM MARCELINO DE MILAO',turno:'INTEGRAL',turma:'100',layout:'8,8,8,6',sens:12,lista:''},store.get('cfg',{}));
+let ans=Array(30).fill(''),flag=Array(30).fill(''),det=null,src=null,wc=document.createElement('canvas'),gray=null,IW=0,IH=0,rot=0;
+let hist=store.get('hist',[]),alunos=[];
+
+$('bub').innerHTML=[0,1,2,3].map(c=>Array.from({length:c<3?5:3},(_,r)=>[...L].map((l,o)=>`<circle cx="${30+c*70+o*11}" cy="${30+r*22}" r="4.3" fill="${(r*3+o+c)%5===0?'var(--pen)':'none'}" stroke="var(--ink)" stroke-width="1"/>`).join('')).join('')).join('');
+
+/* configuração */
+$('escola').innerHTML=ESCOLAS.map(e=>`<option>${esc(e)}</option>`).join('');
+$('turma').innerHTML=Array.from({length:11},(_,i)=>`<option>${100+i}</option>`).join('');
+for(const k of['email','escola','turno','turma','layout','sens','lista'])$(k).value=cfg[k];
+if(!cfg.email||!cfg.lista)$('cfgBox').open=true;
+$('sensV').textContent=cfg.sens;
+$('cfgBox').addEventListener('input',e=>{const k=e.target.id;if(!(k in cfg))return;cfg[k]=e.target.value;store.set('cfg',cfg);
+  if(k==='sens'){$('sensV').textContent=cfg.sens;if(det)decide()}
+  if(k==='layout'&&gray)analyze();
+  if(k==='lista')parseLista();refresh()});
+const layout=()=>{const a=cfg.layout.split(/[^0-9]+/).map(Number).filter(n=>n>0);return a.reduce((s,v)=>s+v,0)===30?a:[8,8,8,6]};
+
+/* lista: aceita ; ou tab, ou texto solto com a matrícula no meio */
+function parseLista(){alunos=[];for(const raw of cfg.lista.split(/\r?\n/)){const l=raw.trim();if(!l)continue;let nome='',mat='',turma='';
+    const parts=l.split(/[;\t]/).map(s=>s.trim()).filter(Boolean);
+    if(parts.length>1){for(const p of parts){if(/^\d{5,}$/.test(p.replace(/[.\-\s]/g,'')))mat=p.replace(/[.\-\s]/g,'');else if(/^1(0\d|10)$/.test(p))turma=p;else if(/[a-zA-ZÀ-ú]{2}/.test(p)&&p.length>nome.length)nome=p}}
+    else{const m=l.match(/\d[\d.\-]{4,}\d/);if(m){mat=m[0].replace(/[.\-]/g,'');nome=l.replace(m[0],' ')}else nome=l;
+      const t=nome.match(/\b1(0\d|10)\b/);if(t){turma=t[0];nome=nome.replace(t[0],' ')}nome=nome.replace(/^[\s\d.\-–)]+/,'').replace(/[\s\-–|]+$/,'')}
+    nome=nome.replace(/\s+/g,' ').trim();if(nome)alunos.push({nome,mat,turma})}
+  const semMat=alunos.filter(a=>!a.mat).length;
+  $('prev').textContent=alunos.length?`${alunos.length} alunos reconhecidos${semMat?` · ${semMat} sem matrícula (confira)`:''}.`:'';
+  $('comLista').hidden=!alunos.length;$('semLista').hidden=!!alunos.length;renderAlunos()}
+const chave=a=>a.mat||norm(a.nome);
+const enviado=a=>hist.find(h=>(h.mat&&h.mat===a.mat)||norm(h.nome)===norm(a.nome));
+function renderAlunos(){if(!alunos.length){$('cont').textContent='';return}
+  const q=norm($('busca').value.trim()),lista=alunos.map((a,i)=>({a,i,e:enviado(a)})).filter(o=>!q||norm(o.a.nome).includes(q)||o.a.mat.includes(q));
+  lista.sort((x,y)=>(!!x.e-!!y.e)||x.a.nome.localeCompare(y.a.nome,'pt-BR'));
+  const feitos=alunos.filter(enviado).length;$('cont').textContent=`${feitos}/${alunos.length} enviados`;$('cont').className='pill'+(feitos<alunos.length?' n':'');
+  $('alist').innerHTML=lista.length?lista.map(({a,i,e})=>`<li><a href="${esc(url(a.nome,a.mat,a.turma))}" target="_blank" rel="noopener" data-i="${i}" class="${e?'sent':''}"><b>${esc(a.nome)}</b><i>${e?'✓ enviado '+hora(e.t):''}</i><small>${esc(a.mat||'sem matrícula')} · turma ${esc(a.turma||cfg.turma)}</small></a></li>`).join(''):'<li class="prev">Ninguém com esse nome na lista.</li>'}
+$('busca').addEventListener('input',renderAlunos);
+$('alist').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const s=alunos[+a.dataset.i];registra(s.nome,s.mat,s.turma)});
+
+/* foto */
+$('foto').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''});
+$('stage').addEventListener('dragover',e=>e.preventDefault());
+$('stage').addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&f.type.startsWith('image/'))loadFile(f)});
+function loadFile(f){status('Lendo…');const im=new Image();im.onload=()=>{src=im;rot=0;prepare();URL.revokeObjectURL(im.src)};im.onerror=()=>status('Não consegui abrir essa imagem. Tente uma foto JPG ou PNG.','bad');im.src=URL.createObjectURL(f)}
+function prepare(){const w0=src.naturalWidth,h0=src.naturalHeight,k=Math.min(1,1800/Math.max(w0,h0)),sw=Math.round(w0*k),sh=Math.round(h0*k),side=rot%180!==0;
+  IW=side?sh:sw;IH=side?sw:sh;wc.width=IW;wc.height=IH;const x=wc.getContext('2d',{willReadFrequently:true});
+  x.save();x.translate(IW/2,IH/2);x.rotate(rot*Math.PI/180);x.drawImage(src,-sw/2,-sh/2,sw,sh);x.restore();
+  const d=x.getImageData(0,0,IW,IH).data;gray=new Uint8Array(IW*IH);for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(d[j]*299+d[j+1]*587+d[j+2]*114)/1000;
+  $('drop').hidden=true;$('cv').hidden=false;setTimeout(analyze,20)}
+$('girar').onclick=()=>{if(!src)return;rot=(rot+90)%360;prepare()};
+
+function analyze(){const lay=layout();det=detectSheet(gray,IW,IH,lay);
+  if(!det.ok){ans.fill('');flag.fill('');
+    status(det.found<4?'Não encontrei as bolhas. Tire a foto mais de perto, com o cartão inteiro e de pé (use Girar 90° se ficou deitada).':`Achei ${det.found} questões em ${det.cols} coluna(s), mas o cartão tem ${lay.length}. Confira se as 30 questões aparecem inteiras na foto.`,'bad');
+    renderGrid();draw();refresh();return}
+  const pred=det.qs.filter(q=>!q.found).length;
+  status(`Cartão encontrado: 30 questões lidas automaticamente${pred?` (${pred} posicionada${pred>1?'s':''} pelo alinhamento das outras)`:''}.`,'good');decide()}
+function decide(){const r=det.d*.32,sens=cfg.sens/100;
+  const dark=det.qs.map(q=>q.row.map(([cx,cy])=>{let s=0,n=0;const R=Math.ceil(r);for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){if(dx*dx+dy*dy>r*r)continue;const X=Math.round(cx+dx),Y=Math.round(cy+dy);if(X<0||Y<0||X>=IW||Y>=IH)continue;s+=gray[Y*IW+X];n++}return n?1-s/n/255:0}));
+  const all=dark.flat().sort((a,b)=>a-b),gmed=all[Math.floor(all.length/2)];
+  dark.forEach((d,q)=>{const o=d.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]),M=o[0][0],s2=o[1][0],md=o[2][0],gap=M-md;
+    if(gap<sens||M-gmed<sens){ans[q]='';flag[q]='em branco'}else if(s2-md>.5*gap){ans[q]=L[o[0][1]];flag[q]='2 marcas?'}else{ans[q]=L[o[0][1]];flag[q]=''}});
+  renderGrid();draw();refresh()}
+
+/* desenho da foto com a leitura por cima */
+const cv=$('cv'),ctx=cv.getContext('2d');
+function draw(){if(!gray)return;const box=$('stage').clientWidth,maxH=Math.max(340,innerHeight*.75),dpr=devicePixelRatio||1,S=Math.min(box/IW,maxH/IH),w=IW*S,h=IH*S;
+  cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);ctx.setTransform(dpr*S,0,0,dpr*S,0,0);ctx.drawImage(wc,0,0);
+  if(!det||!det.ok)return;const r=det.d*.55;
+  det.qs.forEach((q,i)=>{q.row.forEach(([x,y],c)=>{const on=ans[i]===L[c];ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.setLineDash(q.found?[]:[r/3,r/4]);
+      ctx.lineWidth=(on?3:1.4)/S;ctx.strokeStyle=on?(flag[i]?'#f0a000':'#11b866'):(flag[i]==='em branco'?'#e5392b':'rgba(40,120,255,.75)');ctx.stroke()});
+    ctx.setLineDash([]);const[ax,ay]=q.row[0];ctx.font=`700 ${Math.max(11/S,r*.8)}px Archivo,sans-serif`;const t=String(i+1),tw=ctx.measureText(t).width;
+    ctx.fillStyle='rgba(255,255,255,.88)';ctx.fillRect(ax-r*1.25-tw-4/S,ay-r*.55,tw+6/S,r*1.1);ctx.fillStyle=flag[i]?'#c0291c':'#155e3c';ctx.fillText(t,ax-r*1.25-tw-1/S,ay+r*.35)})}
+const ro=new ResizeObserver(()=>draw());ro.observe($('stage'));
+
+/* grade de conferência */
+function renderGrid(){$('grid').innerHTML=ans.map((a,q)=>`<div class="row${flag[q]?' warn':''}" title="${flag[q]}"><b>${q+1}</b>${[...L].map(l=>`<button data-q="${q}" data-l="${l}" class="${a===l?'on':''}" aria-label="Questão ${q+1} letra ${l}" aria-pressed="${a===l}">${l}</button>`).join('')}</div>`).join('')}
+$('grid').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const q=+t.dataset.q;ans[q]=ans[q]===t.dataset.l?'':t.dataset.l;flag[q]=ans[q]?'':'em branco';renderGrid();draw();refresh()});
+
+/* link pré-preenchido do formulário */
+function url(nome,mat,turma){const p=new URLSearchParams({usp:'pp_url'});if(cfg.email)p.set(F.email,cfg.email.trim());p.set(F.escola,cfg.escola);p.set(F.nome,nome);p.set(F.mat,mat);p.set(F.turno,cfg.turno);p.set(F.turma,turma||cfg.turma);
+  ans.forEach((a,i)=>{if(a)p.set('entry.'+QID[i],a)});return BASE+'?'+p}
+function refresh(){const lidas=ans.filter(Boolean).length,conf=flag.filter(Boolean).length;
+  $('sum').textContent=gray?`${lidas}/30 marcadas${conf?' · '+conf+' para conferir':''}`:'sem foto';$('sum').className='pill'+(!gray?' n':conf||lidas<30?' w':'');
+  const m=[];if(!cfg.email)m.push('Coloque seu e-mail na Configuração.');
+  const br=ans.map((a,i)=>a?0:i+1).filter(Boolean);if(gray&&br.length&&br.length<30)m.push(`Sem resposta: ${br.join(', ')}. O formulário exige todas — marque aqui ou lá.`);
+  const pend=flag.map((f,i)=>f==='2 marcas?'?i+1:0).filter(Boolean);if(pend.length)m.push(`Talvez com duas marcas: ${pend.join(', ')} — confira no cartão.`);
+  $('msg').textContent=m.join(' ');$('msg').className='msg';
+  $('quem').classList.toggle('off',!lidas);$('go').href=url($('nome').value.trim(),$('mat').value.trim(),'');renderAlunos()}
+$('nome').addEventListener('input',refresh);$('mat').addEventListener('input',refresh);
+$('go').addEventListener('click',()=>registra($('nome').value.trim(),$('mat').value.trim(),''));
+function registra(nome,mat,turma){hist=hist.filter(h=>!((mat&&h.mat===mat)||norm(h.nome)===norm(nome)));
+  hist.unshift({t:Date.now(),nome,mat,turma:turma||cfg.turma,r:ans.map(a=>a||'-').join(''),u:url(nome,mat,turma)});store.set('hist',hist);
+  setTimeout(()=>{ans.fill('');flag.fill('');det=null;gray=null;src=null;$('cv').hidden=true;$('drop').hidden=false;$('busca').value='';$('nome').value='';$('mat').value='';
+    renderGrid();refresh();renderHist();status(`${nome}: formulário aberto em outra aba — confira e toque em Enviar. Pode fotografar o próximo cartão.`,'good')},300)}
+function status(t,c){$('status').textContent=t;$('status').className='status'+(c?' '+c:'')}
+
+/* enviados */
+const hora=t=>{const d=new Date(t);return`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+function renderHist(){$('hist').innerHTML=hist.length?hist.slice(0,60).map(h=>{const d=new Date(h.t);return`<li><time>${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')} ${hora(h.t)}</time><span><b>${esc(h.nome)}</b> · ${esc(h.mat)} · ${esc(h.turma)}<br><code>${esc(h.r)}</code></span><a class="btn" href="${esc(h.u)}" target="_blank" rel="noopener">Abrir</a></li>`}).join(''):'<li style="display:block;border:0;color:var(--mute)">Nenhum ainda. Cada aluno que você abrir aparece aqui, com as respostas.</li>'}
+$('csv').onclick=async()=>{const t=['Data\tNome\tMatrícula\tTurma\t'+QID.map((_,i)=>'Q'+(i+1)).join('\t')].concat(hist.map(h=>[new Date(h.t).toLocaleString('pt-BR'),h.nome,h.mat,h.turma,...h.r.split('')].join('\t'))).join('\n');
+  try{await navigator.clipboard.writeText(t);status('Enviados copiados — cole numa planilha.','good')}catch(e){status('Não deu pra copiar aqui.','bad')}};
+let zerarArmado=false;$('zerar').onclick=()=>{if(!zerarArmado){zerarArmado=true;$('zerar').textContent='Tocar de novo para zerar';setTimeout(()=>{zerarArmado=false;$('zerar').textContent='Zerar lista de enviados'},4000);return}
+  hist=[];store.set('hist',hist);zerarArmado=false;$('zerar').textContent='Zerar lista de enviados';renderHist();renderAlunos()};
+
+parseLista();renderGrid();renderHist();refresh();
+}
+</script>
+</body></html>
